@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>JS Shooter RPG - Smooth</title>
+    <style>
+        body {
+            margin: 0;
+            background: #111;
+            overflow: hidden;
+            font-family: 'Courier New', Courier, monospace;
+            user-select: none;
+            color: white;
+        }
+
+        /* Интерфейс */
+        #ui-container {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+            z-index: 5;
+        }
+        #scoreEl { font-size: 40px; font-weight: bold; color: #fff; }
+        #coinsEl { font-size: 20px; color: #ffd700; margin-top: 5px; }
+        #levelEl { font-size: 18px; color: #aaa; margin-top: 5px; }
+
+        /* Общие стили для модальных окон */
+        .modal {
+            display: none; 
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            z-index: 10;
+            opacity: 0;
+            transition: opacity 0.5s ease; /* Плавное появление */
+        }
+
+        .modal.active {
+            opacity: 1;
+        }
+
+        .modal-content {
+            text-align: center;
+            max-width: 90%;
+            width: 1000px;            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .modal h1 { font-size: 50px; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 5px; text-shadow: 0 0 10px rgba(255,255,255,0.5); }
+        .modal p { color: #ccc; margin-bottom: 20px; font-size: 18px; }
+
+        /* Кнопки */
+        button {
+            padding: 15px 30px;
+            background: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 18px;
+            cursor: pointer;
+            font-weight: bold;
+            margin: 10px;
+            transition: 0.2s;
+            text-transform: uppercase;
+        }
+        button:hover { background: #ff4757; color: white; transform: scale(1.05); }
+        button.secondary { background: #333; color: white; }
+        button.secondary:hover { background: #555; }
+
+        /* Скроллящийся контейнер для карточек */
+        .scroll-container {
+            max-height: 60vh; /* Максимум 60% высоты экрана */
+            overflow-y: auto; /* Включает скролл если нужно */
+            padding: 10px;
+            width: 100%;
+            /* Стилизация скроллбара */
+            scrollbar-width: thin;
+            scrollbar-color: #555 #222;
+        }
+        
+        /* Стиль скроллбара для Chrome/Safari */
+        .scroll-container::-webkit-scrollbar {
+            width: 8px;
+        }
+        .scroll-container::-webkit-scrollbar-track {
+            background: #222;
+        }
+        .scroll-container::-webkit-scrollbar-thumb {
+            background-color: #555;
+            border-radius: 4px;
+        }
+
+        .cards-container {
+            display: flex;            gap: 20px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .card {
+            background: #222;
+            border: 2px solid #444;
+            border-radius: 10px;
+            padding: 20px;
+            width: 200px;
+            text-align: center;
+            cursor: pointer;
+            transition: 0.3s;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            flex-shrink: 0; /* Чтобы карточки не сжимались */
+        }
+        .card:hover {
+            border-color: #fff;
+            transform: translateY(-5px);
+            background: #333;
+        }
+        .card h3 { margin: 0 0 10px 0; color: #ff4757; }
+        .card p { font-size: 14px; color: #aaa; }
+        .card .price { color: #ffd700; font-weight: bold; margin-top: 10px; }
+        
+        .card.selected {
+            border-color: #2ed573;
+            box-shadow: 0 0 15px #2ed573;
+        }
+
+        .nav-buttons { margin-bottom: 20px; }
+        
+        /* Текст Level Up на канвасе */
+        #levelUpText {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 100px;
+            font-weight: bold;
+            color: white;
+            pointer-events: none;
+            display: none;
+            text-shadow: 0 0 20px #ff4757;
+            z-index: 4;
+        }
+    </style></head>
+<body>
+
+    <!-- Интерфейс игры -->
+    <div id="ui-container">
+        <div id="scoreEl">0</div>
+        <div id="coinsEl">💰 Монеты: 0</div>
+        <div id="levelEl">Уровень: 1</div>
+    </div>
+
+    <!-- Всплывающий текст -->
+    <div id="levelUpText">LEVEL UP!</div>
+
+    <!-- Главное меню / Меню смерти -->
+    <div id="mainModal" class="modal" style="display: flex; opacity: 1;">
+        <div class="modal-content">
+            <h1 id="modalTitle">SHOOTER</h1>
+            <p id="modalScoreDisplay">Набери 1000 очков для улучшения!</p>
+            <div class="nav-buttons">
+                <button id="startGameBtn">Играть</button>
+                <button id="openShopBtn" class="secondary">Магазин</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Меню выбора улучшений -->
+    <div id="upgradeModal" class="modal">
+        <div class="modal-content">
+            <h1>НОВЫЙ УРОВЕНЬ!</h1>
+            <p>Выберите одно улучшение</p>
+            <div class="scroll-container">
+                <div class="cards-container" id="upgradeCards"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Магазин -->
+    <div id="shopModal" class="modal">
+        <div class="modal-content">
+            <h1>МАГАЗИН СКИНОВ</h1>
+            <p>Ваши монеты: <span id="shopCoins" style="color:#ffd700">0</span></p>
+            <div class="scroll-container">
+                <div class="cards-container" id="shopCards"></div>
+            </div>
+            <button id="closeShopBtn" class="secondary" style="margin-top: 20px;">Назад</button>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+    <script>
+        const canvas = document.querySelector('#gameCanvas');
+        const c = canvas.getContext('2d');
+        canvas.width = innerWidth;
+        canvas.height = innerHeight;
+
+        // Элементы UI
+        const scoreEl = document.querySelector('#scoreEl');
+        const coinsEl = document.querySelector('#coinsEl');
+        const levelEl = document.querySelector('#levelEl');
+        const levelUpText = document.querySelector('#levelUpText');
+        
+        const mainModal = document.querySelector('#mainModal');
+        const upgradeModal = document.querySelector('#upgradeModal');
+        const shopModal = document.querySelector('#shopModal');
+        
+        const modalTitle = document.querySelector('#modalTitle');
+        const modalScoreDisplay = document.querySelector('#modalScoreDisplay');
+        
+        const upgradeCardsContainer = document.querySelector('#upgradeCards');
+        const shopCardsContainer = document.querySelector('#shopCards');
+        const shopCoinsEl = document.querySelector('#shopCoins');
+
+        // Глобальные переменные
+        let player;
+        let projectiles = [];
+        let enemies = [];
+        let particles = [];
+        let animationId;
+        let spawnIntervalId;
+        
+        let score = 0;
+        let coins = 0;
+        let level = 1;
+        let nextLevelScore = 1000;
+        
+        let isPaused = false;
+        let isGameOver = true;
+        let pendingLevelUp = false; // Флаг ожидания уровня
+
+        let playerStats = {
+            speed: 6,
+            fireRate: 1,
+            size: 15,
+            color: 'white'
+        };
+
+        const skins = [
+            { id: 'white', name: 'Классика', color: 'white', price: 0 },
+            { id: 'red', name: 'Агрессор', color: '#ff4757', price: 500 },            { id: 'blue', name: 'Лед', color: '#1e90ff', price: 1000 },
+            { id: 'green', name: 'Токсик', color: '#2ed573', price: 2000 },
+            { id: 'gold', name: 'Богач', color: '#ffd700', price: 5000 },
+            { id: 'purple', name: 'Маг', color: '#a55eea', price: 10000 }
+        ];
+
+        const upgradesList = [
+            { id: 'speed', name: 'Скорость пуль', desc: 'Пули летят на 20% быстрее', apply: () => playerStats.speed *= 1.2 },
+            { id: 'size', name: 'Масса', desc: 'Игрок становится больше', apply: () => playerStats.size += 5 },
+            { id: 'score', name: 'Жадность', desc: '+500 очков сразу', apply: () => addScore(500) },
+            { id: 'heal', name: 'Ремонт', desc: 'Уничтожить всех мелких врагов', apply: () => { 
+                enemies = enemies.filter(e => e.radius > 15); 
+            }}
+        ];
+
+        // --- КЛАССЫ ---
+        class Player {
+            constructor(x, y, radius, color) {
+                this.x = x; this.y = y; this.radius = radius; this.color = color;
+            }
+            draw() {
+                c.beginPath();
+                c.arc(this.x, this.y, this.radius, 0, Math.PI * 2, false);
+                c.fillStyle = this.color;
+                c.fill();
+                c.strokeStyle = 'rgba(255,255,255,0.5)';
+                c.lineWidth = 2;
+                c.stroke();
+            }
+        }
+
+        class Projectile {
+            constructor(x, y, radius, color, velocity) {
+                this.x = x; this.y = y; this.radius = radius; this.color = color; this.velocity = velocity;
+            }
+            draw() {
+                c.beginPath();
+                c.arc(this.x, this.y, this.radius, 0, Math.PI * 2, false);
+                c.fillStyle = this.color;
+                c.fill();
+            }
+            update() {
+                this.draw();
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+            }
+        }
+
+        class Enemy {
+            constructor(x, y, radius, color, velocity) {                this.x = x; this.y = y; this.radius = radius; this.color = color; this.velocity = velocity;
+            }
+            draw() {
+                c.beginPath();
+                c.arc(this.x, this.y, this.radius, 0, Math.PI * 2, false);
+                c.fillStyle = this.color;
+                c.fill();
+            }
+            update() {
+                this.draw();
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+            }
+        }
+
+        const friction = 0.98;
+        class Particle {
+            constructor(x, y, radius, color, velocity) {
+                this.x = x; this.y = y; this.radius = radius; this.color = color; this.velocity = velocity; this.alpha = 1;
+            }
+            draw() {
+                c.save();
+                c.globalAlpha = this.alpha;
+                c.beginPath();
+                c.arc(this.x, this.y, this.radius, 0, Math.PI * 2, false);
+                c.fillStyle = this.color;
+                c.fill();
+                c.restore();
+            }
+            update() {
+                this.draw();
+                this.velocity.x *= friction;
+                this.velocity.y *= friction;
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+                this.alpha -= 0.01;
+            }
+        }
+
+        // --- ЛОГИКА ---
+
+        function init() {
+            player = new Player(canvas.width / 2, canvas.height / 2, playerStats.size, playerStats.color);
+            projectiles = [];
+            enemies = [];
+            particles = [];
+            score = 0;
+            level = 1;
+            nextLevelScore = 1000;
+            pendingLevelUp = false;            updateUI();
+            isPaused = false;
+            isGameOver = false;
+            levelUpText.style.display = 'none';
+        }
+
+        function spawnEnemies() {
+            if (spawnIntervalId) clearInterval(spawnIntervalId);
+            spawnIntervalId = setInterval(() => {
+                if (isPaused) return; // Не спавнить во время паузы
+
+                const radius = Math.random() * (30 - 8) + 8;
+                let x, y;
+                if (Math.random() < 0.5) {
+                    x = Math.random() < 0.5 ? 0 - radius : canvas.width + radius;
+                    y = Math.random() * canvas.height;
+                } else {
+                    x = Math.random() * canvas.width;
+                    y = Math.random() < 0.5 ? 0 - radius : canvas.height + radius;
+                }
+                const color = `hsl(${Math.random() * 360}, 50%, 50%)`;
+                const angle = Math.atan2(canvas.height / 2 - y, canvas.width / 2 - x);
+                const velocity = { x: Math.cos(angle) * 1.5, y: Math.sin(angle) * 1.5 };
+                enemies.push(new Enemy(x, y, radius, color, velocity));
+            }, 1000);
+        }
+
+        function addScore(amount) {
+            score += amount;
+            coins += Math.floor(amount / 10);
+            updateUI();
+            checkLevelUp();
+        }
+
+        function checkLevelUp() {
+            if (score >= nextLevelScore && !pendingLevelUp && !isPaused) {
+                pendingLevelUp = true;
+                // Показываем текст на экране
+                levelUpText.style.display = 'block';
+                levelUpText.style.opacity = '1';
+                
+                // Через 1 секунду открываем меню
+                setTimeout(() => {
+                    pauseGame('upgrade');
+                }, 1000);
+            }
+        }
+
+        function updateUI() {
+            scoreEl.innerHTML = score;            coinsEl.innerHTML = `💰 Монеты: ${coins}`;
+            levelEl.innerHTML = `Уровень: ${level} (до след: ${Math.max(0, nextLevelScore - score)})`;
+        }
+
+        function pauseGame(reason) {
+            isPaused = true;
+            cancelAnimationFrame(animationId);
+            clearInterval(spawnIntervalId);
+            levelUpText.style.display = 'none';
+
+            if (reason === 'upgrade') {
+                showUpgradeMenu();
+            } else if (reason === 'gameover') {
+                isGameOver = true;
+                modalTitle.innerText = "GAME OVER";
+                modalScoreDisplay.innerText = `Финальный счет: ${score}`;
+                showModal(mainModal);
+            }
+        }
+
+        // Функция для плавного показа модалки
+        function showModal(modalElement) {
+            modalElement.style.display = 'flex';
+            // Небольшая задержка чтобы CSS transition сработал
+            setTimeout(() => {
+                modalElement.classList.add('active');
+            }, 10);
+        }
+
+        // Функция для плавного скрытия
+        function hideModal(modalElement) {
+            modalElement.classList.remove('active');
+            setTimeout(() => {
+                modalElement.style.display = 'none';
+            }, 500); // Ждем пока пройдет анимация opacity
+        }
+
+        function resumeGame() {
+            hideModal(upgradeModal);
+            hideModal(shopModal);
+            
+            // Небольшая задержка перед ресумом, чтобы меню успело исчезнуть
+            setTimeout(() => {
+                isPaused = false;
+                pendingLevelUp = false;
+                animate();
+                spawnEnemies();
+            }, 500);
+        }
+        function showUpgradeMenu() {
+            upgradeCardsContainer.innerHTML = '';
+            level++;
+            nextLevelScore = Math.floor(nextLevelScore * 1.5);
+            updateUI();
+
+            const shuffled = upgradesList.sort(() => 0.5 - Math.random());
+            const selected = shuffled.slice(0, 3);
+
+            selected.forEach(upg => {
+                const card = document.createElement('div');
+                card.classList.add('card');
+                card.innerHTML = `<h3>${upg.name}</h3><p>${upg.desc}</p>`;
+                card.addEventListener('click', () => {
+                    upg.apply();
+                    resumeGame();
+                });
+                upgradeCardsContainer.appendChild(card);
+            });
+
+            showModal(upgradeModal);
+        }
+
+        function openShop() {
+            shopCoinsEl.innerText = coins;
+            shopCardsContainer.innerHTML = '';
+            
+            skins.forEach(skin => {
+                const card = document.createElement('div');
+                card.classList.add('card');
+                if (playerStats.color === skin.color) card.classList.add('selected');
+
+                const canBuy = coins >= skin.price;
+                const btnText = (playerStats.color === skin.color) ? 'Выбрано' : (canBuy ? `Купить (${skin.price})` : `Нужно ${skin.price}`);
+                const btnColor = (playerStats.color === skin.color) ? '#2ed573' : (canBuy ? '#fff' : '#555');
+
+                card.innerHTML = `
+                    <div style="width: 50px; height: 50px; background: ${skin.color}; margin: 0 auto 10px; border-radius: 50%; border: 2px solid white;"></div>
+                    <h3>${skin.name}</h3>
+                    <div class="price" style="color: ${btnColor}">${btnText}</div>
+                `;
+
+                card.addEventListener('click', () => {
+                    if (coins >= skin.price && playerStats.color !== skin.color) {
+                        coins -= skin.price;
+                        playerStats.color = skin.color;
+                        player.color = skin.color;
+                        shopCoinsEl.innerText = coins;
+                        openShop();
+                    }                });
+                shopCardsContainer.appendChild(card);
+            });
+
+            hideModal(mainModal);
+            setTimeout(() => {
+                showModal(shopModal);
+            }, 500);
+        }
+
+        function closeShop() {
+            hideModal(shopModal);
+            setTimeout(() => {
+                showModal(mainModal);
+            }, 500);
+        }
+
+        function animate() {
+            if (isPaused) return;
+            animationId = requestAnimationFrame(animate);
+            
+            c.fillStyle = 'rgba(17, 17, 17, 0.2)';
+            c.fillRect(0, 0, canvas.width, canvas.height);
+
+            player.draw();
+
+            particles.forEach((particle, index) => {
+                if (particle.alpha <= 0) particles.splice(index, 1);
+                else particle.update();
+            });
+
+            projectiles.forEach((projectile, index) => {
+                projectile.update();
+                if (projectile.x + projectile.radius < 0 || projectile.x - projectile.radius > canvas.width ||
+                    projectile.y + projectile.radius < 0 || projectile.y - projectile.radius > canvas.height) {
+                    setTimeout(() => projectiles.splice(index, 1), 0);
+                }
+            });
+
+            enemies.forEach((enemy, index) => {
+                enemy.update();
+                const dist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+                
+                if (dist - enemy.radius - player.radius < 1) {
+                    pauseGame('gameover');
+                }
+
+                projectiles.forEach((projectile, projectileIndex) => {
+                    const dist = Math.hypot(projectile.x - enemy.x, projectile.y - enemy.y);
+                    if (dist - enemy.radius - projectile.radius < 1) {                        for (let i = 0; i < enemy.radius * 2; i++) {
+                            particles.push(new Particle(projectile.x, projectile.y, Math.random() * 2, enemy.color, { x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 6 }));
+                        }
+                        if (enemy.radius - 10 > 5) {
+                            addScore(100);
+                            enemy.radius -= 10;
+                            setTimeout(() => projectiles.splice(projectileIndex, 1), 0);
+                        } else {
+                            addScore(250);
+                            setTimeout(() => {
+                                enemies.splice(index, 1);
+                                projectiles.splice(projectileIndex, 1);
+                            }, 0);
+                        }
+                    }
+                });
+            });
+        }
+
+        // --- СОБЫТИЯ ---
+        window.addEventListener('click', (event) => {
+            if (isPaused || isGameOver) return;
+            const angle = Math.atan2(event.clientY - canvas.height / 2, event.clientX - canvas.width / 2);
+            const velocity = { x: Math.cos(angle) * playerStats.speed, y: Math.sin(angle) * playerStats.speed };
+            projectiles.push(new Projectile(canvas.width / 2, canvas.height / 2, 5, 'white', velocity));
+        });
+
+        document.querySelector('#startGameBtn').addEventListener('click', () => {
+            hideModal(mainModal);
+            setTimeout(() => {
+                init();
+                animate();
+                spawnEnemies();
+            }, 500);
+        });
+
+        document.querySelector('#openShopBtn').addEventListener('click', openShop);
+        document.querySelector('#closeShopBtn').addEventListener('click', closeShop);
+
+        window.addEventListener('resize', () => {
+            canvas.width = innerWidth;
+            canvas.height = innerHeight;
+            if(!isPaused && !isGameOver) {
+                player.x = canvas.width / 2;
+                player.y = canvas.height / 2;
+            }
+        });
+
+    </script>
+</body></html>
